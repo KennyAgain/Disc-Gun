@@ -1,0 +1,120 @@
+#include <AccelStepper.h>
+
+#define STEPPER1_STEP    21 //REPLACE WITH YOUR PINS CONNECTION
+#define STEPPER1_DIR     22
+#define STEPPER1_ENABLE  4
+#define FIRE_SWITCH      23
+#define FIRE_SELECTOR 15 //potentiometer
+
+unsigned long previousMillis = 0;
+
+//define the base values for the selector states
+int SAFE = 1100; //FINE TUNE FOR YOUR SETUP
+int SEMI =  3000;
+int AUTO =  4095; 
+
+int MODE = 0; //0 = SAFE, 1 = FIRE, 2 = AUTO
+
+bool fired = false;
+
+int THRESHOLD = 250; //gives the +- for the base values to still count
+
+AccelStepper stepper1(AccelStepper::DRIVER, STEPPER1_STEP, STEPPER1_DIR);
+
+const int Steps_Per_Rev = 3200;
+const int Steps_Per_Round = Steps_Per_Rev / 3; // Three holes
+
+void setup()
+{
+    Serial.begin(9600);
+
+    pinMode(STEPPER1_ENABLE, OUTPUT);
+    pinMode(FIRE_SWITCH, INPUT_PULLUP);
+
+    pinMode(FIRE_SELECTOR, INPUT);
+
+    digitalWrite(STEPPER1_ENABLE, LOW);
+
+    stepper1.setMaxSpeed(Steps_Per_Round * 6); //Max 4 RPS
+    stepper1.setAcceleration(50000);
+}
+
+void loop()
+{
+
+    unsigned long currentMillis = millis();
+
+    int FIRE_SELECTOR_VALUE = analogRead(FIRE_SELECTOR);
+
+    MODE = -1;
+
+    if (abs(FIRE_SELECTOR_VALUE - SAFE) <= THRESHOLD)
+    {
+        MODE = 0;
+    }
+    else if (abs(FIRE_SELECTOR_VALUE - SEMI) <= THRESHOLD)
+    {
+        MODE = 1;
+    }
+    else if (FIRE_SELECTOR_VALUE == AUTO)
+    {
+        MODE = 2;
+    }
+
+   // Serial Debug
+    // Serial.print("ADC: ");
+    // Serial.print(FIRE_SELECTOR_VALUE);
+
+    // Serial.print(" | Mode: ");
+
+    // switch (MODE)
+    // {
+    //     case 0:
+    //         Serial.print("SAFE");
+    //         break;
+
+    //     case 1:
+    //         Serial.print("SEMI");
+    //         break;
+
+    //     case 2:
+    //         Serial.print("AUTO");
+    //         break;
+
+    //     default:
+    //         Serial.print("UNKNOWN");
+    //         break;
+    // }
+
+    // Serial.print(" | Fired?: ");
+    // Serial.print(fired);
+
+    // Serial.print(" | Fire Switch: ");
+    // Serial.println(digitalRead(FIRE_SWITCH) == LOW ? "PRESSED" : "RELEASED");
+
+
+
+
+    if (digitalRead(FIRE_SWITCH) == LOW) //only fire if Mode is 1 or 2
+    {
+      if(MODE == 1 && fired != true && currentMillis - previousMillis >= 200){ //only allow check every 300ms to debounce switch
+        fired = true;
+        previousMillis = currentMillis;
+        stepper1.move(Steps_Per_Round); //SEMI AUTO FIRING only fire another round when switch was released and pressed again
+      }
+
+      if(MODE == 2 && stepper1.distanceToGo() < 100){ 
+        stepper1.move(Steps_Per_Round);
+      }
+    }else{
+      if(stepper1.distanceToGo() == 0) {fired = false;}
+    }
+
+    if (stepper1.distanceToGo() != 0) {
+      digitalWrite(STEPPER1_ENABLE, LOW); //Turn On stepper only when it has steps to do
+      stepper1.run();
+    }else{
+      digitalWrite(STEPPER1_ENABLE, HIGH); //turn off otherwise
+    }
+    
+}
